@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111111">
+<title>MRW Zonas</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<style>
+:root{--bg:#111;--ink:#fff;--mute:#9aa0aa;--card:#1d1f24;--line:#30333a}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font-family:system-ui,Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+.screen{position:fixed;inset:0;display:none;flex-direction:column;padding:24px 20px calc(24px + env(safe-area-inset-bottom))}
+.screen.on{display:flex}
+h1{font-size:22px;font-weight:700}
+.mute{color:var(--mute)}
+.big-btn{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;border:0;border-radius:20px;font-size:24px;font-weight:800;padding:26px 16px;cursor:pointer}
+.primary{background:#fff;color:#111}
+.ghost{background:transparent;color:var(--ink);border:2px solid var(--line);font-size:18px;padding:16px}
+#home .center{flex:1;display:flex;flex-direction:column;justify-content:center;gap:16px}
+/* Resultado: pantalla completa del color de la zona */
+#result{padding:0;transition:background .15s}
+#result .num{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+#result .num b{font-size:min(38vw,34vh);line-height:1;font-weight:900;letter-spacing:-.04em}
+#result .num span{font-size:24px;font-weight:600;opacity:.85;margin-top:8px}
+#result .num small{font-size:15px;opacity:.7;margin-top:14px;padding:0 20px}
+#result .actions{padding:20px 20px calc(20px + env(safe-area-inset-bottom))}
+#result .again{background:rgba(255,255,255,.92);color:#111;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+form{display:flex;flex-direction:column;gap:12px;margin-top:20px}
+label{font-size:14px;color:var(--mute)}
+input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.row{display:flex;gap:10px}.row>div{flex:1}
+.top{display:flex;align-items:center;gap:12px}
+.back{background:none;border:0;color:var(--ink);font-size:28px;padding:0 8px 0 0;cursor:pointer}
+</style>
+</head>
+<body>
+
+<!-- 1. Inicio -->
+<section id="home" class="screen on">
+  <h1>MRW Zonas</h1>
+  <p class="mute">Clasificación de paquetes por zona</p>
+  <div class="center">
+    <button class="big-btn primary" id="scanBtn">📷 Escanear paquete</button>
+    <button class="big-btn ghost" id="manualBtn">⌨️ Escribir dirección</button>
+  </div>
+  <input id="camera" type="file" accept="image/*" capture="environment" hidden>
+</section>
+
+<!-- 2. Escribir dirección (respaldo) -->
+<section id="manual" class="screen">
+  <div class="top"><button class="back" data-go="home">←</button><h1>Dirección</h1></div>
+  <form id="addrForm" autocomplete="off">
+    <div class="row">
+      <div><label>Código postal</label><input id="cp" inputmode="numeric" maxlength="5" placeholder="08800"></div>
+      <div><label>Número</label><input id="num" inputmode="numeric" placeholder="12"></div>
+    </div>
+    <div><label>Calle</label><input id="calle" placeholder="Rambla Principal" list="sug"><datalist id="sug"></datalist></div>
+    <button class="big-btn primary" type="submit">Ver zona</button>
+  </form>
+</section>
+
+<!-- 3. Resultado: toda la pantalla del color + número -->
+<section id="result" class="screen">
+  <div class="num"><b id="rNum">716</b><span id="rName"></span><small id="rAddr"></small></div>
+  <div class="actions"><button class="big-btn again" id="againBtn">📷 Escanear otro paquete</button></div>
+</section>
+
+<script src="colores.js"></script>
+<script src="direccion.js"></script>
+<script src="etiqueta.js"></script>
+<script src="ocr.js"></script>
+<script src="db.js"></script>
+<script>
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const show = (id) => document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('on', s.id === id));
+  const titulo = (t) => String(t || '').toLowerCase().replace(/(^|\s)(\S)/g, (m, a, b) => a + b.toUpperCase());
+
+  // Busca la zona de una dirección. Pendiente: tabla dirección → zona (etapa 1).
+  function buscarZona(addr) {
+    return window.MRV_DB ? MRVDir.buscar(window.MRV_DB, addr) : null;
+  }
+
+  function mostrarZona(ruta, texto, aviso) {
+    const z = window.ZONAS_COLOR[ruta];
+    const r = $('result');
+    if (!z) {
+      r.style.background = '#424242'; r.style.color = '#fff';
+      $('rNum').textContent = '?';
+      $('rName').textContent = 'Zona no encontrada';
+    } else {
+      r.style.background = z.fondo; r.style.color = z.texto;
+      $('rNum').textContent = ruta;
+      $('rName').textContent = titulo(z.repartidor || z.nombre);
+    }
+    $('rAddr').textContent = [texto, aviso].filter(Boolean).join(' · ');
+    show('result');
+    if (navigator.vibrate) navigator.vibrate(z ? 80 : [80, 60, 80]);
+  }
+
+  // Texto de etiqueta (OCR) → zona directa si es fiable; si no, formulario relleno para corregir.
+  function procesarTexto(texto) {
+    const p = MRVEtiqueta.parseEtiqueta(texto);
+    $('cp').value = p.cp; $('calle').value = p.calle; $('num').value = p.num;
+    const r = p.cp || p.calle ? buscarZona(p) : null;
+    if (r && !p.dudoso && !r.aprox) mostrarZona(r.zona, [p.calle, p.num, p.cp].filter(Boolean).join(', '));
+    else show('manual');
+  }
+  window.MRV_procesarTexto = procesarTexto;
+
+  // Cámara trasera. window.MRV_OCR(file) → Promise<texto> lo aporta el motor OCR (pendiente: Tesseract empaquetado).
+  $('scanBtn').addEventListener('click', () => $('camera').click());
+  $('againBtn').addEventListener('click', () => $('camera').click());
+  $('camera').addEventListener('change', async () => {
+    const f = $('camera').files[0]; $('camera').value = '';
+    if (!f || typeof window.MRV_OCR !== 'function') return show('manual');
+    try { procesarTexto(await window.MRV_OCR(f)); } catch (e) { show('manual'); }
+  });
+
+  $('manualBtn').addEventListener('click', () => show('manual'));
+  document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => show(b.dataset.go)));
+
+  $('addrForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const addr = { cp: $('cp').value.trim(), calle: $('calle').value.trim(), num: $('num').value.trim() };
+    const texto = [addr.calle, addr.num, addr.cp].filter(Boolean).join(', ');
+    const r = buscarZona(addr);
+    mostrarZona(r && r.zona, texto, r ? (r.motivo || (r.aprox ? 'Revisa: coincidencia aproximada' : '')) : 'Dirección no encontrada');
+  });
+
+  // Autocompletar calles del CP escrito.
+  $('calle').addEventListener('input', () => {
+    if (!window.MRV_DB) return;
+    const dl = $('sug'); dl.textContent = '';
+    MRVDir.sugerencias(window.MRV_DB, $('cp').value, $('calle').value, 8).forEach((x) => {
+      const o = document.createElement('option'); o.value = x.calle; o.label = x.cp; dl.append(o);
+    });
+  });
+
+  // Funciona sin internet una vez abierta (si se sirve por https).
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+
+  // Vista previa: abrir con #716 para ver la pantalla de una zona.
+  const h = location.hash.slice(1);
+  if (h) mostrarZona(h, 'Vista previa');
+})();
+</script>
+</body>
+</html>
