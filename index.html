@@ -78,7 +78,7 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
   <p class="mute" id="exBox">Sin lista del día: la zona sale leyendo la dirección</p>
   <input id="excel" type="file" accept=".xls,.xlsx,.xlsm,.xml" multiple hidden>
   <input id="camera" type="file" accept="image/*" capture="environment" hidden>
-  <p class="mute" id="ver" style="text-align:center;font-size:12px">Versión 7/12, 13:21</p>
+  <p class="mute" id="ver" style="text-align:center;font-size:12px">Versión 7/12, 13:50</p>
 </section>
 
 <!-- 1b. Escaneo continuo: apunta a la etiqueta y lo hace todo solo -->
@@ -275,8 +275,18 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
       st('Leyendo la foto…', 'Unos segundos');
       const cods = await codigos(img || $('video'));
       if (cods.length && porEnvio(cods.join('\n'), 'código de barras (foto)')) return;
-      const texto = await window.MRV_OCR(c, 2400);
-      if (porEnvio(texto, 'nº de envío (foto)')) return;
+      // Al derecho y, si no sale calle + CP de una zona, girada 90° a cada lado (etiquetas pegadas de lado).
+      // Se queda la lectura que mejor encaja con la tabla de zonas (un giro malo puede dar un CP falso).
+      let texto = '', mejor = -1;
+      for (const giro of [0, 90, 270]) {
+        if (giro) st('Leyendo la foto…', 'Probando la etiqueta girada ' + giro + '°');
+        const t = await window.MRV_OCR(c, 2400, giro);
+        if (porEnvio(t, 'nº de envío (foto)')) return;
+        const p = MRVEtiqueta.parseEtiqueta(t), r = p.cp || p.calle ? buscarZona(p) : null;
+        const nota = (r && r.calle ? 4 : 0) + (p.cp && window.MRV_DB.cps[p.cp] ? 2 : 0) + (p.calle ? 1 : 0);
+        if (nota > mejor) { mejor = nota; texto = t; }
+        if (nota >= 6) break;
+      }
       // Resultado fijo en pantalla: zona (con aviso si es dudosa o solo por CP), fuera de zona, o formulario relleno para corregir.
       stopScan(); procesarTexto(texto);
     } catch (e) { st('Error leyendo la foto', String(e.message || e)); }
@@ -325,7 +335,9 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
       try {
         const cods = await codigos($('video'));
         if (!(cods.length && porEnvio(cods.join('\n'), 'código de barras'))) {
-          leer(await window.MRV_OCR(c));
+          // 1 de cada 3 fotogramas se lee girado (90° / 270° alternos) por si la etiqueta está de lado.
+          S.n = (S.n || 0) + 1;
+          leer(await window.MRV_OCR(c, 1600, S.n % 3 ? 0 : S.n % 6 ? 90 : 270));
           // enseña el código leído: sirve para comprobar que el nº de envío coincide con el Excel
           if (cods.length) $('stRead').textContent += ' · Código: ' + cods[0] + (MRVEnvios.info() ? ' (no está en la lista)' : ' (carga la lista del día)');
         }

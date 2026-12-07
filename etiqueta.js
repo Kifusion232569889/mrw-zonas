@@ -90,6 +90,23 @@
       const cp = buscaCP(pool[i]) || buscaCP(pool[i + 1] || '') || buscaCP(pool[i - 1] || '') || '';
       candidatos.push({ cp, calle: a.calle, num: a.num, linea: pool[i] });
     }
+    // Sin tipo de vía (etiquetas tipo Würth: «JOAN TORRELLA I URPINA 25» encima de «08758-CERVELLO»):
+    // vale la línea justo encima del CP si es «nombre + número» y no es teléfono, pedido ni albarán.
+    if (!candidatos.length) {
+      for (let i = 1; i < pool.length; i++) {
+        const cp = buscaCP(pool[i]);
+        if (!cp) continue;
+        for (const j of [i - 1, i - 2]) {
+          const l = pool[j] || '';
+          if (/tel|pedido|albar|cliente|bulto|att|s\.?l\.?$|s\.?a\.?$/i.test(l) || buscaCP(l)) continue;
+          // número al final de la línea (el OCR puede leer una «I» del nombre como «1»); si no, el primero
+          const m = l.match(/^([A-Za-zÀ-ú][A-Za-zÀ-ú0-9'·.\- ]{3,}?)[,\s]+(\d{1,4})\s*$/) ||
+            l.match(/^([A-Za-zÀ-ú][A-Za-zÀ-ú'·.\- ]{3,}?)[,\s]+(\d{1,4})(?!\d)/);
+          if (m) { candidatos.push({ cp, calle: m[1].trim(), num: m[2], linea: l }); break; }
+        }
+        if (candidatos.length) break;
+      }
+    }
     // CP suelto si ninguna línea de calle lo trae
     const cpSuelto = pool.map(buscaCP).find(Boolean) || '';
     const elegido = candidatos[0] || { cp: cpSuelto, calle: '', num: '', linea: '' };
