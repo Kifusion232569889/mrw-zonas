@@ -52,6 +52,8 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
 #status .ghost{margin-top:12px;font-size:16px;padding:12px}
 #shotBtn{margin:12px auto 0;width:auto;padding:16px 34px;font-size:22px;background:#FFD600;color:#000;border-radius:40px}
 #shotBtn:disabled{opacity:.5}
+#scan{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
+#guide.hold{border-color:#FFD600;border-width:8px}
 #hit{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;z-index:3}
 #hit.on{display:flex}
 #hit b{font-size:min(38vw,34vh);line-height:1;font-weight:900;letter-spacing:-.04em}
@@ -74,7 +76,7 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
   <p class="mute" id="exBox">Sin lista del día: la zona sale leyendo la dirección</p>
   <input id="excel" type="file" accept=".xls,.xlsx,.xlsm,.xml" multiple hidden>
   <input id="camera" type="file" accept="image/*" capture="environment" hidden>
-  <p class="mute" id="ver" style="text-align:center;font-size:12px">Versión 7/12, 12:53</p>
+  <p class="mute" id="ver" style="text-align:center;font-size:12px">Versión 7/12, 12:54</p>
 </section>
 
 <!-- 1b. Escaneo continuo: apunta a la etiqueta y lo hace todo solo -->
@@ -182,7 +184,7 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
     } catch (e) { S.on = false; st('No se pudo abrir la cámara', 'Da permiso de cámara a la app y vuelve a entrar'); return; }
     st('Cargando lector…', 'Solo la primera vez tarda un poco');
     try { await window.MRV_OCR_listo(); } catch (e) { st('No carga el lector de etiquetas', String(e.message || e)); return; }
-    st('Apunta a la etiqueta', 'Que la dirección quede dentro del marco');
+    st('Apunta a la etiqueta', 'Mantén pulsada la pantalla para hacer foto');
     loop();
   }
 
@@ -262,6 +264,16 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
     finally { S.pausa = false; $('shotBtn').disabled = false; }
   }
   $('shotBtn').addEventListener('click', foto);
+  // Mantener pulsada la pantalla (½ s) = foto. No cuenta si se pulsa un botón o el resultado.
+  let holdT = 0;
+  const finHold = () => { clearTimeout(holdT); $('guide').classList.remove('hold'); };
+  $('scan').addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button') || $('hit').classList.contains('on')) return;
+    $('guide').classList.add('hold');
+    holdT = setTimeout(() => { finHold(); if (navigator.vibrate) navigator.vibrate(40); foto(); }, 500);
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => $('scan').addEventListener(ev, finHold));
+  $('scan').addEventListener('contextmenu', (e) => e.preventDefault());
 
   function stopScan() {
     S.on = false; clearTimeout(S.hitTimer); $('hit').classList.remove('on');
