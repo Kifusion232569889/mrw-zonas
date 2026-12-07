@@ -112,10 +112,19 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
     return window.MRV_DB ? MRVDir.buscar(window.MRV_DB, addr) : null;
   }
 
-  function mostrarZona(ruta, texto, aviso) {
+  // Pantalla de dirección fuera de todas las zonas (CP que no reparte ninguna ruta).
+  const FUERA = { fondo: '#FFFFFF', texto: '#D50000' }; // blanco + rojo: ninguna zona lo usa
+  const fueraDeZona = (cp) => !!(window.MRV_DB && /^\d{5}$/.test(cp || '') && !window.MRV_DB.cps[cp]);
+
+  function mostrarZona(ruta, texto, aviso, cp) {
     const z = window.ZONAS_COLOR[ruta];
     const r = $('result');
-    if (!z) {
+    if (!z && fueraDeZona(cp)) {
+      r.style.background = FUERA.fondo; r.style.color = FUERA.texto;
+      $('rNum').textContent = '✕';
+      $('rName').textContent = 'Fuera de zona';
+      aviso = 'El CP ' + cp + ' no es de ninguna ruta';
+    } else if (!z) {
       r.style.background = '#424242'; r.style.color = '#fff';
       $('rNum').textContent = '?';
       $('rName').textContent = 'Zona no encontrada';
@@ -134,13 +143,14 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
     const p = MRVEtiqueta.parseEtiqueta(texto);
     $('cp').value = p.cp; $('calle').value = p.calle; $('num').value = p.num;
     const r = p.cp || p.calle ? buscarZona(p) : null;
-    if (r && r.zona) mostrarZona(r.zona, [p.calle, p.num, p.cp].filter(Boolean).join(', '), p.dudoso || r.aprox ? '⚠ Revisa: ' + (r.motivo || p.motivo || 'lectura dudosa') : '');
+    if (fueraDeZona(p.cp)) mostrarZona(null, [p.calle, p.num, p.cp].filter(Boolean).join(', '), '', p.cp);
+    else if (r && r.zona) mostrarZona(r.zona, [p.calle, p.num, p.cp].filter(Boolean).join(', '), p.dudoso || r.aprox ? '⚠ Revisa: ' + (r.motivo || p.motivo || 'lectura dudosa') : '');
     else show('manual');
   }
   window.MRV_procesarTexto = procesarTexto;
 
   // ---- Escaneo continuo: cámara en vivo → OCR de un fotograma tras otro → color automático ----
-  const S = { stream: null, on: false, busy: false, lastKey: '', lastAt: 0, hitTimer: 0 };
+  const S = { stream: null, on: false, busy: false, lastKey: '', lastAt: 0, hitTimer: 0, fueraCp: '' };
   const st = (msg, read) => { $('stMsg').textContent = msg; if (read != null) $('stRead').textContent = read; };
 
   async function startScan() {
@@ -197,6 +207,15 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
     const p = MRVEtiqueta.parseEtiqueta(texto);
     const leido = [p.calle, p.num, p.cp].filter(Boolean).join(', ');
     if (!p.cp && !p.calle) return st('Apunta a la etiqueta', 'No veo la dirección: acerca el móvil y evita sombras');
+    // CP leído que no es de ninguna zona → «Fuera de zona», si se lee el mismo CP en 2 fotogramas seguidos (evita errores de OCR).
+    if (fueraDeZona(p.cp)) {
+      if (S.fueraCp !== p.cp) { S.fueraCp = p.cp; return st('Leyendo… mantén la etiqueta quieta', 'Leído: ' + leido + ' → ¿fuera de zona?'); }
+      const key = 'FUERA|' + p.cp;
+      if (key === S.lastKey && Date.now() - S.lastAt < 8000) return;
+      S.lastKey = key; S.lastAt = Date.now();
+      return acierto(null, leido);
+    }
+    S.fueraCp = '';
     const r = buscarZona(p);
     // Si hay calle con zona, se pinta siempre el color; si la lectura es dudosa, con aviso «Revisa».
     // Solo con CP (calle sin leer) la zona es una suposición: se sigue leyendo otro fotograma.
@@ -210,12 +229,13 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
     st('Leyendo… mantén la etiqueta quieta', 'Leído: ' + (leido || '—') + (r && r.zona ? ' → falta leer la calle' : ' → zona no encontrada'));
   }
 
+  // ruta = null → pantalla «Fuera de zona».
   function acierto(ruta, texto) {
-    const z = window.ZONAS_COLOR[ruta], h = $('hit');
+    const z = ruta ? window.ZONAS_COLOR[ruta] : FUERA, h = $('hit');
     h.style.background = z.fondo; h.style.color = z.texto;
-    $('hNum').textContent = ruta; $('hName').textContent = titulo(z.repartidor || z.nombre); $('hAddr').textContent = texto;
+    $('hNum').textContent = ruta || '✕'; $('hName').textContent = ruta ? titulo(z.repartidor || z.nombre) : 'Fuera de zona'; $('hAddr').textContent = texto;
     h.classList.add('on');
-    if (navigator.vibrate) navigator.vibrate(120);
+    if (navigator.vibrate) navigator.vibrate(ruta ? 120 : [200, 100, 200]);
     clearTimeout(S.hitTimer);
     S.hitTimer = setTimeout(siguiente, 4000);
   }
@@ -243,7 +263,7 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
     const addr = { cp: $('cp').value.trim(), calle: $('calle').value.trim(), num: $('num').value.trim() };
     const texto = [addr.calle, addr.num, addr.cp].filter(Boolean).join(', ');
     const r = buscarZona(addr);
-    mostrarZona(r && r.zona, texto, r ? (r.motivo || (r.aprox ? 'Revisa: coincidencia aproximada' : '')) : 'Dirección no encontrada');
+    mostrarZona(r && r.zona, texto, r ? (r.motivo || (r.aprox ? 'Revisa: coincidencia aproximada' : '')) : 'Dirección no encontrada', addr.cp);
   });
 
   // Autocompletar calles del CP escrito.

@@ -11,15 +11,20 @@
   // Piso / puerta / escalera al final de la línea: no son parte del número de portal.
   const RE_PISO = /[,\s]+(?:PISO|PT\.?\s*\d|PTA\.?|PUERTA|PORTA|ESC\.?|ESCALERA|ESCALA|BAJOS?|BXS?|ATICO|ÁTICO|ENTLO\.?|ENTRESUELO|PRAL\.?|1[ºª°]|2[ºª°]|3[ºª°]|4[ºª°]|5[ºª°]|6[ºª°]|7[ºª°]|8[ºª°]|9[ºª°]).*$/i;
 
-  /** Corrige confusiones típicas de OCR dentro de un token que parece CP (0 por O, 8 por B, 1 por I/l). */
+  /** Corrige confusiones típicas de OCR dentro de un token que parece CP (0 por O, 8 por B, 1 por I/l).
+   *  Cualquier CP español (provincias 01–52): los de fuera de las zonas se muestran como «Fuera de zona». */
   function reparaCP(tok) {
-    if (!/^[0O][8B][\dOIlB]{3}$/.test(tok)) return null;
-    return tok.replace(/[Oo]/g, '0').replace(/B/g, '8').replace(/[Il]/g, '1');
+    if (!/^[0-5O][\dOIlB]{4}$/.test(tok) || !/\d/.test(tok)) return null;
+    const cp = tok.replace(/[Oo]/g, '0').replace(/B/g, '8').replace(/[Il]/g, '1');
+    const prov = +cp.slice(0, 2);
+    return prov >= 1 && prov <= 52 ? cp : null;
   }
 
   function buscaCP(linea) {
-    const m = linea.match(/(?:^|[^\dA-Za-z])([0O][8B][\dOIlB]{3})(?![\dA-Za-z])/);
-    return m ? reparaCP(m[1]) : null;
+    const re = /(?:^|[^\dA-Za-z])([0-5O][\dOIlB]{4})(?![\dA-Za-z])/g;
+    let m;
+    while ((m = re.exec(linea))) { const cp = reparaCP(m[1]); if (cp) return cp; }
+    return null;
   }
 
   /** Línea → { calle, num } o null. Exige tipo de vía al principio. */
