@@ -1,4 +1,6 @@
-/* Motor OCR local (Tesseract.js empaquetado en ./ocr/). Define window.MRV_OCR(file) → Promise<texto>. Se carga bajo demanda. */
+/* Motor OCR local (Tesseract.js empaquetado en ./ocr/).
+   window.MRV_OCR(fuente) → Promise<texto>; fuente = File/Blob (foto) o canvas (fotograma de la cámara).
+   window.MRV_OCR_listo() → Promise que resuelve cuando el motor está cargado (para precargarlo). */
 (function () {
   'use strict';
   let workerP = null;
@@ -15,6 +17,7 @@
     if (!workerP) {
       workerP = (async () => {
         if (!window.Tesseract) await cargaScript('ocr/tesseract.min.js');
+        // oem 1 = solo LSTM: usa ocr/tesseract-core[-simd]-lstm.wasm.js
         return window.Tesseract.createWorker('spa', 1, {
           workerPath: 'ocr/worker.min.js',
           corePath: 'ocr/',
@@ -26,20 +29,21 @@
     return workerP;
   }
 
-  // Reduce la foto (lado largo 1800 px) y la pasa a gris: más rápido y suele leer mejor.
-  async function preparar(file) {
-    const bmp = await createImageBitmap(file);
-    const k = Math.min(1, 1800 / Math.max(bmp.width, bmp.height));
+  // Reduce la imagen (lado largo máx. 1600 px) y la pasa a gris con más contraste: más rápido y suele leer mejor.
+  async function preparar(src) {
+    const img = src instanceof HTMLCanvasElement ? src : await createImageBitmap(src);
+    const k = Math.min(1, 1600 / Math.max(img.width, img.height));
     const c = document.createElement('canvas');
-    c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
     const g = c.getContext('2d');
-    g.filter = 'grayscale(1) contrast(1.3)';
-    g.drawImage(bmp, 0, 0, c.width, c.height);
+    g.filter = 'grayscale(1) contrast(1.4)';
+    g.drawImage(img, 0, 0, c.width, c.height);
     return c;
   }
 
-  window.MRV_OCR = async function (file) {
-    const [w, img] = await Promise.all([obtenerWorker(), preparar(file)]);
+  window.MRV_OCR_listo = obtenerWorker;
+  window.MRV_OCR = async function (src) {
+    const [w, img] = await Promise.all([obtenerWorker(), preparar(src)]);
     const r = await w.recognize(img);
     return r.data.text;
   };
