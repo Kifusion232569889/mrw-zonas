@@ -1,7 +1,8 @@
 /* Listas del día en el móvil, para que el nº de envío (código de barras o texto) dé la ruta sin leer la dirección:
    - Lista de la nodriza «Lista (N).xls» (en realidad XML): nº envío + CP + dirección → la zona se calcula al cargar.
    - Excel del panel (asignados/entregas): nº envío → código de mensajero.
-   En el móvil (localStorage) solo se guarda nº envío → zona / mensajero: ni nombres, ni direcciones, ni teléfonos.
+   En el móvil (localStorage) solo se guarda nº envío → zona / mensajero y la dirección de entrega (para «Cómo llegar»):
+   ni nombres ni teléfonos.
    Nada se publica. API (global MRVEnvios): cargar(files), info(), buscar(texto), borrar(). Node: module.exports. */
 (function (root) {
   'use strict';
@@ -62,7 +63,8 @@
       else if (r && r.calle) t = r.aprox ? 'aprox' : 'calle';
       else if (r && r.zona) t = 'cp';
       const k = norm(f.envio);
-      map[k] = { z: t === 'fuera' || t === 'sin' ? '' : r.zona, t };
+      const d = [[p.calle, p.num].filter(Boolean).join(' '), [cp, f.pob].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+      map[k] = { z: t === 'fuera' || t === 'sin' ? '' : r.zona, t, d };
       if (typeof module !== 'undefined') Object.assign(map[k], { cp, dirCorta: (p.calle || '').slice(0, 14) + ' ' + p.num }); // solo pruebas en Node
     }
     return { map };
@@ -94,7 +96,7 @@
       if (esLista(txt)) {
         const filas = leerListaXML(new TextDecoder('utf-8').decode(buf));
         const z = zonasLista(filas, root.MRV_DB).map;
-        for (const [k, v] of Object.entries(z)) map[k] = Object.assign(map[k] || {}, { z: v.z, t: v.t });
+        for (const [k, v] of Object.entries(z)) map[k] = Object.assign(map[k] || {}, { z: v.z, t: v.t, d: v.d });
         fuentes.push({ tipo: 'lista', nombre: f.name, n: filas.length });
       } else {
         if (!root.XLSX) await cargaScript('xlsx.js');
@@ -129,7 +131,7 @@
         for (let i = 0; i + L <= t.length; i++) {
           const k = t.substr(i, L), v = cache.map[k];
           if (!v) continue;
-          return typeof v === 'string' ? { envio: k, ruta: v } : { envio: k, ruta: v.r, zona: v.z, tipo: v.t };
+          return typeof v === 'string' ? { envio: k, ruta: v } : { envio: k, ruta: v.r, zona: v.z, tipo: v.t, dir: v.d || '' };
         }
       }
     }
