@@ -76,7 +76,7 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
   <p class="mute" id="exBox">Sin lista del día: la zona sale leyendo la dirección</p>
   <input id="excel" type="file" accept=".xls,.xlsx,.xlsm,.xml" multiple hidden>
   <input id="camera" type="file" accept="image/*" capture="environment" hidden>
-  <p class="mute" id="ver" style="text-align:center;font-size:12px">Versión 7/12, 12:54</p>
+  <p class="mute" id="ver" style="text-align:center;font-size:12px">Versión 7/12, 12:58</p>
 </section>
 
 <!-- 1b. Escaneo continuo: apunta a la etiqueta y lo hace todo solo -->
@@ -196,17 +196,24 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
     S.zoomMax = cap.zoom ? Math.min(2, cap.zoom.max || 1) : 1;
     $('zoomBtn').hidden = !(S.zoomMax > 1.2); $('zoomBtn').classList.remove('on');
     $('zoomBtn').textContent = '🔍 x' + (Math.round(S.zoomMax * 10) / 10);
+    // Se recuerda la última elección de luz y zoom (se vuelve a poner al escanear otro paquete).
+    const pref = JSON.parse(localStorage.getItem('mrv_cam') || '{}');
+    if (pref.torch && cap.torch) ponLuz(true);
+    if (pref.zoom && S.zoomMax > 1.2) ponZoom(S.zoomMax);
   }
-  $('torchBtn').addEventListener('click', async () => {
-    S.torch = !S.torch;
-    try { await S.track.applyConstraints({ advanced: [{ torch: S.torch }] }); } catch (e) { S.torch = false; }
+  const guardaCam = () => localStorage.setItem('mrv_cam', JSON.stringify({ torch: S.torch, zoom: S.zoom > 1 }));
+  async function ponLuz(on) {
+    S.torch = on;
+    try { await S.track.applyConstraints({ advanced: [{ torch: on }] }); } catch (e) { S.torch = false; }
     $('torchBtn').classList.toggle('on', S.torch);
-  });
-  $('zoomBtn').addEventListener('click', async () => {
-    S.zoom = S.zoom > 1 ? 1 : S.zoomMax;
-    try { await S.track.applyConstraints({ advanced: [{ zoom: S.zoom }] }); } catch (e) { S.zoom = 1; }
+  }
+  async function ponZoom(z) {
+    S.zoom = z;
+    try { await S.track.applyConstraints({ advanced: [{ zoom: z }] }); } catch (e) { S.zoom = 1; }
     $('zoomBtn').classList.toggle('on', S.zoom > 1);
-  });
+  }
+  $('torchBtn').addEventListener('click', async () => { await ponLuz(!S.torch); guardaCam(); });
+  $('zoomBtn').addEventListener('click', async () => { await ponZoom(S.zoom > 1 ? 1 : S.zoomMax); guardaCam(); });
 
   // Código de barras (Chrome Android): el nº de envío se cruza con el Excel del día → mensajero exacto.
   let detector = null;
