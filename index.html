@@ -41,6 +41,11 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
 #guide.busy{border-color:#FFD600}
 #scanTop{position:absolute;top:0;left:0;right:0;display:flex;align-items:center;gap:10px;padding:16px 16px 0;z-index:2}
 #scanTop .back{color:#fff;text-shadow:0 1px 4px #000}
+#scanTop .tool{margin-left:auto;background:rgba(0,0,0,.45);color:#fff;border:2px solid rgba(255,255,255,.6);border-radius:14px;font-size:18px;font-weight:700;padding:8px 14px}
+#scanTop .tool+.tool{margin-left:8px}
+#scanTop .tool.on{background:#FFD600;color:#000;border-color:#FFD600}
+#exBox{text-align:center;font-size:14px;margin:0 0 8px}
+#exBox.viejo{color:#FF8A65}
 #status{position:absolute;left:0;right:0;bottom:0;padding:16px 20px calc(20px + env(safe-area-inset-bottom));background:linear-gradient(transparent,rgba(0,0,0,.85) 35%);z-index:2;text-align:center}
 #status b{display:block;font-size:20px}
 #status small{display:block;font-size:14px;opacity:.8;margin-top:4px;min-height:18px}
@@ -62,16 +67,19 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
   <div class="center">
     <button class="big-btn primary" id="scanBtn">📷 Escanear paquete</button>
     <button class="big-btn ghost" id="manualBtn">⌨️ Escribir dirección</button>
+    <button class="big-btn ghost" id="excelBtn">📋 Cargar lista del día</button>
   </div>
+  <p class="mute" id="exBox">Sin lista del día: la zona sale leyendo la dirección</p>
+  <input id="excel" type="file" accept=".xls,.xlsx,.xlsm,.xml" multiple hidden>
   <input id="camera" type="file" accept="image/*" capture="environment" hidden>
-  <p class="mute" id="ver" style="text-align:center;font-size:12px">Versión 7/12, 12:10</p>
+  <p class="mute" id="ver" style="text-align:center;font-size:12px">Versión 7/12, 12:39</p>
 </section>
 
 <!-- 1b. Escaneo continuo: apunta a la etiqueta y lo hace todo solo -->
 <section id="scan" class="screen">
   <video id="video" playsinline muted autoplay></video>
   <div id="guide"></div>
-  <div id="scanTop"><button class="back" id="scanBack">←</button></div>
+  <div id="scanTop"><button class="back" id="scanBack">←</button><button class="tool" id="torchBtn" hidden>🔦 Luz</button><button class="tool" id="zoomBtn" hidden>🔍 x2</button></div>
   <div id="status"><b id="stMsg">Preparando cámara…</b><small id="stRead"></small>
     <button class="big-btn ghost" id="scanManual">⌨️ Escribir dirección</button></div>
   <div id="hit"><b id="hNum"></b><span id="hName"></span><small id="hAddr"></small><em>Toca para seguir · sigue escaneando solo</em></div>
@@ -101,6 +109,8 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
 <script src="etiqueta.js"></script>
 <script src="ocr.js"></script>
 <script src="db.js"></script>
+<script src="core.js"></script>
+<script src="envios.js"></script>
 <script>
 (function () {
   'use strict';
@@ -114,7 +124,9 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
   }
 
   // Pantalla de dirección fuera de todas las zonas (CP que no reparte ninguna ruta).
-  const FUERA = { fondo: '#FFFFFF', texto: '#D50000' }; // blanco + rojo: ninguna zona lo usa
+  const FUERA = { fondo: '#FFFFFF', texto: '#D50000' };
+  // Mensajero sacado del Excel: azul grisáceo, distinto de todas las zonas.
+  const EXCEL = { fondo: '#37474F', texto: '#FFFFFF' }; // blanco + rojo: ninguna zona lo usa
   const fueraDeZona = (cp) => !!(window.MRV_DB && /^\d{5}$/.test(cp || '') && !window.MRV_DB.cps[cp]);
 
   function mostrarZona(ruta, texto, aviso, cp) {
@@ -163,6 +175,7 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
       // enfoque continuo si el móvil lo permite
       const tr = S.stream.getVideoTracks()[0];
       try { await tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch (e) { /* no soportado */ }
+      herramientas(tr);
     } catch (e) { S.on = false; st('No se pudo abrir la cámara', 'Da permiso de cámara a la app y vuelve a entrar'); return; }
     st('Cargando lector…', 'Solo la primera vez tarda un poco');
     try { await window.MRV_OCR_listo(); } catch (e) { st('No carga el lector de etiquetas', String(e.message || e)); return; }
@@ -170,8 +183,42 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
     loop();
   }
 
+  // Linterna y zoom, solo si la cámara del móvil los ofrece.
+  function herramientas(tr) {
+    const cap = tr.getCapabilities ? tr.getCapabilities() : {};
+    S.track = tr; S.torch = false; S.zoom = 1;
+    $('torchBtn').hidden = !cap.torch; $('torchBtn').classList.remove('on');
+    S.zoomMax = cap.zoom ? Math.min(2, cap.zoom.max || 1) : 1;
+    $('zoomBtn').hidden = !(S.zoomMax > 1.2); $('zoomBtn').classList.remove('on');
+    $('zoomBtn').textContent = '🔍 x' + (Math.round(S.zoomMax * 10) / 10);
+  }
+  $('torchBtn').addEventListener('click', async () => {
+    S.torch = !S.torch;
+    try { await S.track.applyConstraints({ advanced: [{ torch: S.torch }] }); } catch (e) { S.torch = false; }
+    $('torchBtn').classList.toggle('on', S.torch);
+  });
+  $('zoomBtn').addEventListener('click', async () => {
+    S.zoom = S.zoom > 1 ? 1 : S.zoomMax;
+    try { await S.track.applyConstraints({ advanced: [{ zoom: S.zoom }] }); } catch (e) { S.zoom = 1; }
+    $('zoomBtn').classList.toggle('on', S.zoom > 1);
+  });
+
+  // Código de barras (Chrome Android): el nº de envío se cruza con el Excel del día → mensajero exacto.
+  let detector = null;
+  async function codigos(v) {
+    if (!('BarcodeDetector' in window)) return [];
+    try {
+      if (!detector) {
+        const fmts = await BarcodeDetector.getSupportedFormats();
+        detector = new BarcodeDetector({ formats: fmts.filter((f) => /code_128|code_39|code_93|itf|ean|qr|data_matrix|pdf417|codabar/.test(f)) });
+      }
+      return (await detector.detect(v)).map((b) => b.rawValue).filter(Boolean);
+    } catch (e) { return []; }
+  }
+
   function stopScan() {
     S.on = false; clearTimeout(S.hitTimer); $('hit').classList.remove('on');
+    if (S.torch && S.track) { try { S.track.applyConstraints({ advanced: [{ torch: false }] }); } catch (e) { /* nada */ } S.torch = false; }
     if (S.stream) S.stream.getTracks().forEach((t) => t.stop());
     S.stream = null;
   }
@@ -197,14 +244,40 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
       const c = fotograma();
       if (!c) { await new Promise((r) => setTimeout(r, 200)); continue; }
       S.busy = true; $('guide').classList.add('busy');
-      try { leer(await window.MRV_OCR(c)); } catch (e) { st('Error leyendo', String(e.message || e)); }
+      try {
+        const cods = await codigos($('video'));
+        if (!(cods.length && porEnvio(cods.join('\n'), 'código de barras'))) {
+          leer(await window.MRV_OCR(c));
+          // enseña el código leído: sirve para comprobar que el nº de envío coincide con el Excel
+          if (cods.length) $('stRead').textContent += ' · Código: ' + cods[0] + (MRVEnvios.info() ? ' (no está en la lista)' : ' (carga la lista del día)');
+        }
+      } catch (e) { st('Error leyendo', String(e.message || e)); }
       S.busy = false; $('guide').classList.remove('busy');
     }
   }
 
   // Texto de un fotograma → si la dirección es fiable, pinta el color; si no, sigue escaneando y enseña lo leído.
+  // Nº de envío (código de barras o texto) que está en el Excel del día → pantalla del mensajero.
+  function porEnvio(texto, fuente) {
+    const e = window.MRVEnvios && MRVEnvios.buscar(texto);
+    if (!e) return false;
+    const key = 'ENV|' + e.envio;
+    if (key === S.lastKey && Date.now() - S.lastAt < 8000) return true;
+    S.lastKey = key; S.lastAt = Date.now();
+    const txt = 'Envío ' + e.envio + ' · por ' + fuente;
+    // Lista de la nodriza → zona calculada de su dirección (color de la zona). Excel del panel → mensajero.
+    if (e.tipo === 'fuera') acierto(null, txt);
+    else if (e.zona && window.ZONAS_COLOR[e.zona]) {
+      const nota = e.tipo === 'aprox' ? ' · ⚠ Revisa: calle aproximada' : e.tipo === 'cp' ? ' · ⚠ Solo por CP' : '';
+      acierto(e.zona, txt + (e.ruta ? ' · Mensajero ' + e.ruta : '') + nota);
+    } else if (e.ruta) acierto(null, txt, { ruta: e.ruta });
+    else return false; // en la lista pero sin zona: se sigue con la dirección
+    return true;
+  }
+
   function leer(texto) {
     if (!S.on) return;
+    if (porEnvio(texto, 'nº de envío leído')) return;
     const p = MRVEtiqueta.parseEtiqueta(texto);
     const leido = [p.calle, p.num, p.cp].filter(Boolean).join(', ');
     if (!p.cp && !p.calle) return st('Apunta a la etiqueta', 'No veo la dirección: acerca el móvil y evita sombras');
@@ -245,10 +318,21 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
     st('Leyendo… mantén la etiqueta quieta', 'Leído: ' + (leido || '—') + ' → zona no encontrada');
   }
 
-  function acierto(ruta, texto) {
-    const z = ruta ? window.ZONAS_COLOR[ruta] : FUERA, h = $('hit');
+  // Inicio: estado del Excel cargado.
+  function pintaExcel() {
+    const i = window.MRVEnvios && MRVEnvios.info(), b = $('exBox');
+    b.classList.toggle('viejo', !!(i && i.viejo));
+    b.textContent = i ? (i.viejo ? '⚠ Lista antigua: ' : '✔ ') + i.fuentes.map((f) => f.nombre + ' (' + f.n + ')').join(', ') + ' · ' +
+      new Date(i.cargado).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+      : 'Sin lista del día: la zona sale leyendo la dirección';
+  }
+
+  function acierto(ruta, texto, excel) {
+    const z = excel ? EXCEL : ruta ? window.ZONAS_COLOR[ruta] : FUERA, h = $('hit');
     h.style.background = z.fondo; h.style.color = z.texto;
-    $('hNum').textContent = ruta || '✕'; $('hName').textContent = ruta ? titulo(z.repartidor || z.nombre) : 'Fuera de zona'; $('hAddr').textContent = texto;
+    $('hNum').textContent = excel ? excel.ruta : ruta || '✕';
+    $('hName').textContent = excel ? 'Mensajero (Excel del día)' : ruta ? titulo(z.repartidor || z.nombre) : 'Fuera de zona';
+    $('hAddr').textContent = texto;
     h.classList.add('on');
     if (navigator.vibrate) navigator.vibrate(ruta ? 120 : [200, 100, 200]);
     clearTimeout(S.hitTimer);
@@ -271,6 +355,14 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
   });
 
   $('manualBtn').addEventListener('click', () => show('manual'));
+  $('excelBtn').addEventListener('click', () => $('excel').click());
+  $('excel').addEventListener('change', async () => {
+    const fs = [...$('excel').files]; $('excel').value = '';
+    if (!fs.length) return;
+    $('exBox').textContent = 'Leyendo lista…';
+    try { await MRVEnvios.cargar(fs); pintaExcel(); } catch (e) { $('exBox').textContent = '✖ ' + (e.message || e); }
+  });
+  pintaExcel();
   document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => show(b.dataset.go)));
 
   $('addrForm').addEventListener('submit', (e) => {
