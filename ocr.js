@@ -31,9 +31,9 @@
 
   // Lleva la imagen a ~1600 px de lado largo (reduce fotos grandes; amplía hasta x2 recortes pequeños,
   // para leer letra pequeña con el móvil más lejos) y la pasa a gris con más contraste.
-  async function preparar(src) {
+  async function preparar(src, lado) {
     const img = src instanceof HTMLCanvasElement ? src : await createImageBitmap(src);
-    const k = Math.min(2, 1600 / Math.max(img.width, img.height));
+    const k = Math.min(2, (lado || 1600) / Math.max(img.width, img.height));
     const c = document.createElement('canvas');
     c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
     const g = c.getContext('2d');
@@ -44,8 +44,9 @@
   }
 
   window.MRV_OCR_listo = obtenerWorker;
-  window.MRV_OCR = async function (src) {
-    const [w, img] = await Promise.all([obtenerWorker(), preparar(src)]);
+  // lado = tamaño del lado largo para el OCR (la foto fija usa más resolución que el vídeo).
+  window.MRV_OCR = async function (src, lado) {
+    const [w, img] = await Promise.all([obtenerWorker(), preparar(src, lado)]);
     const r = await w.recognize(img);
     return r.data.text;
   };

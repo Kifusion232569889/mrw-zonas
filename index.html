@@ -50,6 +50,8 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
 #status b{display:block;font-size:20px}
 #status small{display:block;font-size:14px;opacity:.8;margin-top:4px;min-height:18px}
 #status .ghost{margin-top:12px;font-size:16px;padding:12px}
+#shotBtn{margin:12px auto 0;width:auto;padding:16px 34px;font-size:22px;background:#FFD600;color:#000;border-radius:40px}
+#shotBtn:disabled{opacity:.5}
 #hit{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;z-index:3}
 #hit.on{display:flex}
 #hit b{font-size:min(38vw,34vh);line-height:1;font-weight:900;letter-spacing:-.04em}
@@ -72,7 +74,7 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
   <p class="mute" id="exBox">Sin lista del día: la zona sale leyendo la dirección</p>
   <input id="excel" type="file" accept=".xls,.xlsx,.xlsm,.xml" multiple hidden>
   <input id="camera" type="file" accept="image/*" capture="environment" hidden>
-  <p class="mute" id="ver" style="text-align:center;font-size:12px">Versión 7/12, 12:39</p>
+  <p class="mute" id="ver" style="text-align:center;font-size:12px">Versión 7/12, 12:53</p>
 </section>
 
 <!-- 1b. Escaneo continuo: apunta a la etiqueta y lo hace todo solo -->
@@ -81,6 +83,7 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
   <div id="guide"></div>
   <div id="scanTop"><button class="back" id="scanBack">←</button><button class="tool" id="torchBtn" hidden>🔦 Luz</button><button class="tool" id="zoomBtn" hidden>🔍 x2</button></div>
   <div id="status"><b id="stMsg">Preparando cámara…</b><small id="stRead"></small>
+    <button class="big-btn" id="shotBtn">📸 Foto</button>
     <button class="big-btn ghost" id="scanManual">⌨️ Escribir dirección</button></div>
   <div id="hit"><b id="hNum"></b><span id="hName"></span><small id="hAddr"></small><em>Toca para seguir · sigue escaneando solo</em></div>
 </section>
@@ -216,6 +219,50 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
     } catch (e) { return []; }
   }
 
+  // ---- Botón «Foto»: foto fija a resolución completa (más nítida que el vídeo) y lectura sobre ella ----
+  // Marco guía en coordenadas relativas (0–1) del fotograma de vídeo, con un margen por si la foto encuadra distinto.
+  function guiaRel() {
+    const v = $('video'), g = $('guide').getBoundingClientRect(), vr = v.getBoundingClientRect();
+    const vw = v.videoWidth, vh = v.videoHeight;
+    if (!vw || !vh) return null;
+    const k = Math.max(vr.width / vw, vr.height / vh);
+    const ox = (vr.width - vw * k) / 2, oy = (vr.height - vh * k) / 2;
+    const x = (g.left - vr.left - ox) / k / vw, y = (g.top - vr.top - oy) / k / vh;
+    const w = g.width / k / vw, h = g.height / k / vh, m = 0.05;
+    return { x: Math.max(0, x - m), y: Math.max(0, y - m), w: Math.min(1, w + 2 * m), h: Math.min(1, h + 2 * m) };
+  }
+  async function capturaFoto() {
+    if (!('ImageCapture' in window) || !S.track) return null;
+    try { return await createImageBitmap(await new ImageCapture(S.track).takePhoto()); } catch (e) { return null; }
+  }
+  function recorte(img, r) {
+    const sx = r.x * img.width, sy = r.y * img.height;
+    const sw = Math.min(img.width - sx, r.w * img.width), sh = Math.min(img.height - sy, r.h * img.height);
+    const c = document.createElement('canvas'); c.width = Math.round(sw); c.height = Math.round(sh);
+    c.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+    return c;
+  }
+  async function foto() {
+    if (S.pausa || !S.on) return;
+    S.pausa = true; $('shotBtn').disabled = true;
+    try {
+      while (S.busy) await new Promise((r) => setTimeout(r, 100));
+      st('📸 Foto… no muevas el móvil', '');
+      const rel = guiaRel(), img = await capturaFoto();
+      const c = img && rel ? recorte(img, rel) : fotograma();
+      if (!c) return st('No se pudo hacer la foto', 'Vuelve a intentarlo o escribe la dirección');
+      st('Leyendo la foto…', 'Unos segundos');
+      const cods = await codigos(img || $('video'));
+      if (cods.length && porEnvio(cods.join('\n'), 'código de barras (foto)')) return;
+      const texto = await window.MRV_OCR(c, 2400);
+      if (porEnvio(texto, 'nº de envío (foto)')) return;
+      // Resultado fijo en pantalla: zona (con aviso si es dudosa o solo por CP), fuera de zona, o formulario relleno para corregir.
+      stopScan(); procesarTexto(texto);
+    } catch (e) { st('Error leyendo la foto', String(e.message || e)); }
+    finally { S.pausa = false; $('shotBtn').disabled = false; }
+  }
+  $('shotBtn').addEventListener('click', foto);
+
   function stopScan() {
     S.on = false; clearTimeout(S.hitTimer); $('hit').classList.remove('on');
     if (S.torch && S.track) { try { S.track.applyConstraints({ advanced: [{ torch: false }] }); } catch (e) { /* nada */ } S.torch = false; }
@@ -240,7 +287,7 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
 
   async function loop() {
     while (S.on) {
-      if (S.busy || $('hit').classList.contains('on')) { await new Promise((r) => setTimeout(r, 200)); continue; }
+      if (S.busy || S.pausa || $('hit').classList.contains('on')) { await new Promise((r) => setTimeout(r, 200)); continue; }
       const c = fotograma();
       if (!c) { await new Promise((r) => setTimeout(r, 200)); continue; }
       S.busy = true; $('guide').classList.add('busy');
