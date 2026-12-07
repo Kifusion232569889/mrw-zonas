@@ -134,7 +134,7 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
     const p = MRVEtiqueta.parseEtiqueta(texto);
     $('cp').value = p.cp; $('calle').value = p.calle; $('num').value = p.num;
     const r = p.cp || p.calle ? buscarZona(p) : null;
-    if (r && !p.dudoso && !r.aprox) mostrarZona(r.zona, [p.calle, p.num, p.cp].filter(Boolean).join(', '));
+    if (r && r.zona) mostrarZona(r.zona, [p.calle, p.num, p.cp].filter(Boolean).join(', '), p.dudoso || r.aprox ? '⚠ Revisa: ' + (r.motivo || p.motivo || 'lectura dudosa') : '');
     else show('manual');
   }
   window.MRV_procesarTexto = procesarTexto;
@@ -147,7 +147,7 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
     show('scan'); S.on = true; st('Preparando cámara…', '');
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { S.on = false; return $('camera').click(); }
     try {
-      S.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+      S.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } }, audio: false });
       const v = $('video'); v.srcObject = S.stream; await v.play();
       // enfoque continuo si el móvil lo permite
       const tr = S.stream.getVideoTracks()[0];
@@ -198,13 +198,16 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
     const leido = [p.calle, p.num, p.cp].filter(Boolean).join(', ');
     if (!p.cp && !p.calle) return st('Apunta a la etiqueta', 'No veo la dirección: acerca el móvil y evita sombras');
     const r = buscarZona(p);
-    if (r && r.zona && window.ZONAS_COLOR[r.zona] && !p.dudoso && !r.aprox) {
+    // Si hay calle con zona, se pinta siempre el color; si la lectura es dudosa, con aviso «Revisa».
+    // Solo con CP (calle sin leer) la zona es una suposición: se sigue leyendo otro fotograma.
+    if (r && r.zona && r.calle && window.ZONAS_COLOR[r.zona]) {
       const key = r.zona + '|' + (p.calle + p.num + p.cp).toUpperCase();
       if (key === S.lastKey && Date.now() - S.lastAt < 8000) return; // mismo paquete aún delante
       S.lastKey = key; S.lastAt = Date.now();
-      return acierto(r.zona, leido);
+      const duda = p.dudoso || r.aprox;
+      return acierto(r.zona, leido + (duda ? ' · ⚠ Revisa: ' + (r.motivo || p.motivo || 'lectura dudosa') : ''));
     }
-    st('Leyendo… mantén la etiqueta quieta', 'Leído: ' + (leido || '—') + (r && r.zona ? ' → ¿' + r.zona + '?' : ''));
+    st('Leyendo… mantén la etiqueta quieta', 'Leído: ' + (leido || '—') + (r && r.zona ? ' → falta leer la calle' : ' → zona no encontrada'));
   }
 
   function acierto(ruta, texto) {

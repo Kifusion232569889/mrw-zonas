@@ -29,13 +29,15 @@
     return workerP;
   }
 
-  // Reduce la imagen (lado largo máx. 1600 px) y la pasa a gris con más contraste: más rápido y suele leer mejor.
+  // Lleva la imagen a ~1600 px de lado largo (reduce fotos grandes; amplía hasta x2 recortes pequeños,
+  // para leer letra pequeña con el móvil más lejos) y la pasa a gris con más contraste.
   async function preparar(src) {
     const img = src instanceof HTMLCanvasElement ? src : await createImageBitmap(src);
-    const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+    const k = Math.min(2, 1600 / Math.max(img.width, img.height));
     const c = document.createElement('canvas');
     c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
     const g = c.getContext('2d');
+    g.imageSmoothingQuality = 'high';
     g.filter = 'grayscale(1) contrast(1.4)';
     g.drawImage(img, 0, 0, c.width, c.height);
     return c;
