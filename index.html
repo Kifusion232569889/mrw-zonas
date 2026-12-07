@@ -78,7 +78,7 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
   <p class="mute" id="exBox">Sin lista del día: la zona sale leyendo la dirección</p>
   <input id="excel" type="file" accept=".xls,.xlsx,.xlsm,.xml" multiple hidden>
   <input id="camera" type="file" accept="image/*" capture="environment" hidden>
-  <p class="mute" id="ver" style="text-align:center;font-size:12px">Versión 7/12, 13:14</p>
+  <p class="mute" id="ver" style="text-align:center;font-size:12px">Versión 7/12, 13:21</p>
 </section>
 
 <!-- 1b. Escaneo continuo: apunta a la etiqueta y lo hace todo solo -->
@@ -172,7 +172,7 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
     const p = MRVEtiqueta.parseEtiqueta(texto);
     $('cp').value = p.cp; $('calle').value = p.calle; $('num').value = p.num;
     const r = p.cp || p.calle ? buscarZona(p) : null;
-    ponDestino(p.calle ? [p.calle, p.num, p.cp].filter(Boolean).join(', ') : '');
+    ponDestino([p.calle, p.num, p.cp].filter(Boolean).join(', '));
     if (fueraDeZona(p.cp)) mostrarZona(null, [p.calle, p.num, p.cp].filter(Boolean).join(', '), '', p.cp);
     else if (r && r.zona) mostrarZona(r.zona, [p.calle, p.num, p.cp].filter(Boolean).join(', '), p.dudoso || r.aprox ? '⚠ Revisa: ' + (r.motivo || p.motivo || (r.aprox ? 'calle o número aproximado' : 'lectura dudosa')) : '');
     else show('manual');
@@ -359,7 +359,7 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
     if (porEnvio(texto, 'nº de envío leído')) return;
     const p = MRVEtiqueta.parseEtiqueta(texto);
     const leido = [p.calle, p.num, p.cp].filter(Boolean).join(', ');
-    ponDestino(p.calle ? leido : '');
+    ponDestino(leido);
     if (!p.cp && !p.calle) return st('Apunta a la etiqueta', 'No veo la dirección: acerca el móvil y evita sombras');
     // CP leído que no es de ninguna zona → «Fuera de zona», si se lee el mismo CP en 2 fotogramas seguidos (evita errores de OCR).
     if (fueraDeZona(p.cp)) {
@@ -416,7 +416,7 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
     h.classList.add('on');
     if (navigator.vibrate) navigator.vibrate(ruta ? 120 : [200, 100, 200]);
     clearTimeout(S.hitTimer);
-    S.hitTimer = setTimeout(siguiente, 4000);
+    S.hitTimer = setTimeout(siguiente, DEST ? 7000 : 4000); // con «Cómo llegar» da más tiempo para pulsarlo
   }
   function siguiente() { clearTimeout(S.hitTimer); $('hit').classList.remove('on'); st('Apunta a la siguiente etiqueta', ''); }
 
@@ -452,7 +452,7 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
     const addr = { cp: $('cp').value.trim(), calle: $('calle').value.trim(), num: $('num').value.trim() };
     const texto = [addr.calle, addr.num, addr.cp].filter(Boolean).join(', ');
     const r = buscarZona(addr);
-    ponDestino(addr.calle ? texto : '');
+    ponDestino(texto);
     mostrarZona(r && r.zona, texto, r ? (r.motivo || (r.aprox ? 'Revisa: coincidencia aproximada' : '')) : 'Dirección no encontrada', addr.cp);
   });
 
