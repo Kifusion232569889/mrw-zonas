@@ -64,7 +64,7 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
     <button class="big-btn ghost" id="manualBtn">⌨️ Escribir dirección</button>
   </div>
   <input id="camera" type="file" accept="image/*" capture="environment" hidden>
-  <p class="mute" id="ver" style="text-align:center;font-size:12px">Versión 7/12, 12:05</p>
+  <p class="mute" id="ver" style="text-align:center;font-size:12px">Versión 7/12, 12:10</p>
 </section>
 
 <!-- 1b. Escaneo continuo: apunta a la etiqueta y lo hace todo solo -->
@@ -151,7 +151,7 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
   window.MRV_procesarTexto = procesarTexto;
 
   // ---- Escaneo continuo: cámara en vivo → OCR de un fotograma tras otro → color automático ----
-  const S = { stream: null, on: false, busy: false, lastKey: '', lastAt: 0, hitTimer: 0, fueraCp: '' };
+  const S = { stream: null, on: false, busy: false, lastKey: '', lastAt: 0, hitTimer: 0, fueraCp: '', soloCp: '', soloN: 0 };
   const st = (msg, read) => { $('stMsg').textContent = msg; if (read != null) $('stRead').textContent = read; };
 
   async function startScan() {
@@ -218,19 +218,33 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
     }
     S.fueraCp = '';
     const r = buscarZona(p);
-    // Si hay calle con zona, se pinta siempre el color; si la lectura es dudosa, con aviso «Revisa».
-    // Solo con CP (calle sin leer) la zona es una suposición: se sigue leyendo otro fotograma.
-    if (r && r.zona && r.calle && window.ZONAS_COLOR[r.zona]) {
-      const key = r.zona + '|' + (p.calle + p.num + p.cp).toUpperCase();
+    const pinta = (zona, nota) => {
+      const key = zona + '|' + (p.calle + p.num + p.cp).toUpperCase();
       if (key === S.lastKey && Date.now() - S.lastAt < 8000) return; // mismo paquete aún delante
-      S.lastKey = key; S.lastAt = Date.now();
+      S.lastKey = key; S.lastAt = Date.now(); S.soloCp = ''; S.soloN = 0;
+      acierto(zona, leido + (nota ? ' · ⚠ ' + nota : ''));
+    };
+    // Calle con zona: se pinta siempre el color; si la lectura es dudosa, con aviso «Revisa».
+    if (r && r.zona && r.calle && window.ZONAS_COLOR[r.zona]) {
       const duda = p.dudoso || r.aprox;
-      return acierto(r.zona, leido + (duda ? ' · ⚠ Revisa: ' + (r.motivo || p.motivo || (r.aprox ? 'calle o número aproximado' : 'lectura dudosa')) : ''));
+      return pinta(r.zona, duda ? 'Revisa: ' + (r.motivo || p.motivo || (r.aprox ? 'calle o número aproximado' : 'lectura dudosa')) : '');
     }
-    st('Leyendo… mantén la etiqueta quieta', 'Leído: ' + (leido || '—') + (r && r.zona ? ' → falta leer la calle' : ' → zona no encontrada'));
+    // Solo CP: si el CP es (casi) todo de una zona, color directo; si lo comparten varias,
+    // tras 3 lecturas seguidas del mismo CP sin calle se pinta la más probable y se dice cuál más puede ser.
+    const lista = p.cp && window.MRV_DB && window.MRV_DB.cps[p.cp];
+    if (lista && window.ZONAS_COLOR[lista[0][0]]) {
+      const total = lista.reduce((t, x) => t + x[1], 0), pct = (x) => Math.round((100 * x[1]) / total);
+      if (pct(lista[0]) >= 95) return pinta(lista[0][0], 'Por código postal');
+      S.soloN = S.soloCp === p.cp ? S.soloN + 1 : 1; S.soloCp = p.cp;
+      if (S.soloN >= 3) {
+        const otras = lista.slice(1).filter((x) => pct(x) >= 5).map((x) => x[0] + ' (' + pct(x) + '%)').join(', ');
+        return pinta(lista[0][0], 'Solo por CP (' + pct(lista[0]) + '%). También puede ser: ' + otras);
+      }
+      return st('Leyendo la calle… (' + S.soloN + '/3)', 'Leído: ' + leido + ' → CP de varias zonas');
+    }
+    st('Leyendo… mantén la etiqueta quieta', 'Leído: ' + (leido || '—') + ' → zona no encontrada');
   }
 
-  // ruta = null → pantalla «Fuera de zona».
   function acierto(ruta, texto) {
     const z = ruta ? window.ZONAS_COLOR[ruta] : FUERA, h = $('hit');
     h.style.background = z.fondo; h.style.color = z.texto;
