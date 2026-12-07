@@ -64,6 +64,7 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
     <button class="big-btn ghost" id="manualBtn">⌨️ Escribir dirección</button>
   </div>
   <input id="camera" type="file" accept="image/*" capture="environment" hidden>
+  <p class="mute" id="ver" style="text-align:center;font-size:12px">Versión 7/12, 12:05</p>
 </section>
 
 <!-- 1b. Escaneo continuo: apunta a la etiqueta y lo hace todo solo -->
@@ -144,7 +145,7 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
     $('cp').value = p.cp; $('calle').value = p.calle; $('num').value = p.num;
     const r = p.cp || p.calle ? buscarZona(p) : null;
     if (fueraDeZona(p.cp)) mostrarZona(null, [p.calle, p.num, p.cp].filter(Boolean).join(', '), '', p.cp);
-    else if (r && r.zona) mostrarZona(r.zona, [p.calle, p.num, p.cp].filter(Boolean).join(', '), p.dudoso || r.aprox ? '⚠ Revisa: ' + (r.motivo || p.motivo || 'lectura dudosa') : '');
+    else if (r && r.zona) mostrarZona(r.zona, [p.calle, p.num, p.cp].filter(Boolean).join(', '), p.dudoso || r.aprox ? '⚠ Revisa: ' + (r.motivo || p.motivo || (r.aprox ? 'calle o número aproximado' : 'lectura dudosa')) : '');
     else show('manual');
   }
   window.MRV_procesarTexto = procesarTexto;
@@ -224,7 +225,7 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
       if (key === S.lastKey && Date.now() - S.lastAt < 8000) return; // mismo paquete aún delante
       S.lastKey = key; S.lastAt = Date.now();
       const duda = p.dudoso || r.aprox;
-      return acierto(r.zona, leido + (duda ? ' · ⚠ Revisa: ' + (r.motivo || p.motivo || 'lectura dudosa') : ''));
+      return acierto(r.zona, leido + (duda ? ' · ⚠ Revisa: ' + (r.motivo || p.motivo || (r.aprox ? 'calle o número aproximado' : 'lectura dudosa')) : ''));
     }
     st('Leyendo… mantén la etiqueta quieta', 'Leído: ' + (leido || '—') + (r && r.zona ? ' → falta leer la calle' : ' → zona no encontrada'));
   }
@@ -276,7 +277,12 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
   });
 
   // Funciona sin internet una vez abierta (si se sirve por https).
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+  // Al publicar una versión nueva, el service worker nuevo toma el control y la página se recarga sola.
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    const habia = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (habia) location.reload(); });
+    navigator.serviceWorker.register('sw.js').then((reg) => reg.update()).catch(() => {});
+  }
 
   // Vista previa: abrir con #716 para ver la pantalla de una zona.
   const h = location.hash.slice(1);
