@@ -63,7 +63,7 @@
       else if (r && r.calle) t = r.aprox ? 'aprox' : 'calle';
       else if (r && r.zona) t = 'cp';
       const k = norm(f.envio);
-      const d = [[p.calle, p.num].filter(Boolean).join(' '), [cp, f.pob].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+      const d = dep('MRVEtiqueta', './etiqueta.js').destino(f.dir, cp, f.pob);
       map[k] = { z: t === 'fuera' || t === 'sin' ? '' : r.zona, t, d };
       if (typeof module !== 'undefined') Object.assign(map[k], { cp, dirCorta: (p.calle || '').slice(0, 14) + ' ' + p.num }); // solo pruebas en Node
     }

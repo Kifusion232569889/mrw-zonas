@@ -27,6 +27,49 @@
     return null;
   }
 
+  // ---- Destino para «Cómo llegar»: Google necesita tipo de vía, número y población ----
+  const VIA = { CL: 'Carrer', C: 'Carrer', 'C/': 'Carrer', AV: 'Avinguda', AVDA: 'Avinguda', PZ: 'Plaça', PL: 'Plaça', PS: 'Passeig', PG: 'Passeig', CR: 'Carretera', CTRA: 'Carretera', PJ: 'Passatge', RBLA: 'Rambla', CM: 'Camí', TR: 'Travessera', RD: 'Ronda' };
+  const OTRA_VIA = '(?:CALLE|CARRER|CL\\.?|C\\/|AV\\.?|AVDA\\.?|AVINGUDA|AVENIDA|PG\\.?|PS\\.?|PASSEIG|PASEO|RBLA\\.?|RAMBLA|RONDA|CTRA\\.?|CARRETERA|CARRERA|PL\\.?|PLAZA|PLAÇA|PLACA|PASSATGE|PASAJE|CAM[IÍ]|CAMINO|URB\\.?|URBANIZACI[OÓ]N)';
+
+  /** «CALLE AV.DE SITGES, 32 - URB. X 0» → «AV.DE SITGES 32». */
+  function limpiaVia(dir) {
+    let t = String(dir || '').split(/\s*[|¦[\]]\s*/).sort((a, b) => b.length - a.length)[0] || '';
+    t = t.replace(/\s+/g, ' ').replace(/-\s*\d{5}\s*-.*$/, '').replace(/\s+0$/, '').trim();
+    // la lista antepone «CALLE» (y a veces «PG») a direcciones que ya traen su tipo de vía
+    const doble = new RegExp('^(?:CALLE|CL\\.?|PG)\\s+(?=' + OTRA_VIA + '(?![A-ZÀ-Ú]))', 'i');
+    while (doble.test(t)) t = t.replace(doble, '');
+    t = t.replace(/^(?:CALLE|CL\.?)\s+(?=C\/|C\s)/i, '').replace(/^STREET\.\s*/i, '').replace(/^(\S+)\s+\1(?=\s)/i, '$1');
+    t = t.replace(/^C(\/|\s)\s*/i, 'C/ ');
+    t = t.replace(/\s*\bN[ÚU]M(?:ERO)?\b\.?/i, '').replace(/\s+N[ºº°]?\.?\s+(?=\d)/i, ' ');
+    // cortar en el número de portal: primer número tras un nombre que no sea parte de la calle («11 DE SETEMBRE»)
+    const re = /([A-Za-zÀ-ú'’.)])(?:\s*,\s*|\s+)([1-9]\d{0,3})(?!\d)(?!\s*(?:DE|D')(?![A-Za-zÀ-ú]))/gi;
+    const m = re.exec(t);
+    if (m) t = t.slice(0, m.index + 1) + ' ' + m[2];
+    t = t.replace(/\bS\s*\/\s*N\b.*$/i, '').replace(/[,\s]+0?$/, '').trim();
+    return t.replace(/^C\/\s*/i, 'Carrer ').replace(/^([A-Z]{2,4}\b)\.?\s*/i, (x, v) => (VIA[v.toUpperCase()] ? VIA[v.toUpperCase()] + ' ' : x));
+  }
+
+  /** «GRANADA,LA» → «LA GRANADA»; quita paréntesis. */
+  function limpiaPob(pob) {
+    const t = String(pob || '').replace(/\s*(?:&#)?\b039\b;?\s*/g, "'").replace(/\(.*$/, '').replace(/\s+/g, ' ').trim();
+    return t.replace(/^(.*?)\s*,\s*(EL|LA|LES|ELS|L')$/i, '$2 $1').replace(/[,\s.-]+$/, '');
+  }
+
+  /** Texto de destino para Google Maps. */
+  function destino(dir, cp, pob) {
+    return [limpiaVia(dir), [cp, limpiaPob(pob)].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  }
+
+  /** Población escrita junto al CP en la etiqueta («08800 VILANOVA»). */
+  function pobDe(lineas, cp) {
+    for (const l of lineas) {
+      if (!cp || buscaCP(l) !== cp) continue;
+      const m = l.match(/[\dO]{5}[\s\-–]+([A-Za-zÀ-ú][A-Za-zÀ-ú'’.\- ]{2,})/);
+      if (m) return m[1].trim();
+    }
+    return '';
+  }
+
   /** Línea → { calle, num } o null. Exige tipo de vía al principio. */
   function parseLinea(linea) {
     // El OCR junta columnas con "|" o "[": se prueba cada trozo por separado.
@@ -118,13 +161,17 @@
     if (!elegido.calle) motivos.push('sin calle');
     if (elegido.calle && !elegido.num) motivos.push('sin número');
     if (distintos > 1) motivos.push('varias direcciones');
+    const pob = pobDe(pool, elegido.cp);
+    // con calle: la línea original (conserva el tipo de vía); sin calle: solo CP y población
+    const via = elegido.calle ? limpiaVia(elegido.linea.replace(/(?:^|\s)[0-5O]\d{4}(?!\d).*$/, '')) : '';
+    const dest = via || elegido.cp ? destino(via, elegido.cp, pob) : '';
     return {
-      cp: elegido.cp, calle: elegido.calle, num: elegido.num, fuente,
+      cp: elegido.cp, calle: elegido.calle, num: elegido.num, pob, destino: dest, fuente,
       dudoso: motivos.length > 0, motivo: motivos.join(', '), candidatos,
     };
   }
 
-  const api = { parseEtiqueta, parseLinea, buscaCP };
+  const api = { parseEtiqueta, parseLinea, buscaCP, destino };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MRVEtiqueta = api;
 })(typeof self !== 'undefined' ? self : this);
