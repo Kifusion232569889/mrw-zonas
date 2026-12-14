@@ -145,6 +145,42 @@
     return out;
   }
 
+  // «Lista (N).xls» de la nodriza: en realidad XML, una etiqueta por envío con los datos en atributos.
+  const decX = (s) => s.replace(/_x([0-9A-Fa-f]{4})_/g, (m, h) => String.fromCharCode(parseInt(h, 16)));
+  const decEnt = (s) => s.replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&#(\d+);/g, (m, d) => String.fromCharCode(+d)).replace(/&amp;/g, '&');
+
+  function listaRows(xml) {
+    const cabecera = new Map(); // nombre de atributo -> columna
+    const filas = [];
+    const reItem = /<EntregasExcelResponse\b([^>]*)>/g;
+    let m;
+    while ((m = reItem.exec(xml))) {
+      const fila = [];
+      m[1].replace(/([^\s="]+)="([^"]*)"/g, (x, k, v) => {
+        const nombre = decX(k);
+        if (!cabecera.has(nombre)) cabecera.set(nombre, cabecera.size);
+        fila[cabecera.get(nombre)] = decEnt(v);
+        return '';
+      });
+      filas.push(fila);
+    }
+    return [[...cabecera.keys()], ...filas];
+  }
+
+  /** Lee los bytes de un archivo (Excel o Lista XML). */
+  function readData(XLSX, data, fileName) {
+    const bytes = new Uint8Array(data);
+    let wb;
+    if (/<ArrayOfEntregasExcelResponse/.test(new TextDecoder().decode(bytes.subarray(0, 600)))) {
+      wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(listaRows(new TextDecoder().decode(bytes))), 'Lista');
+    } else {
+      wb = XLSX.read(bytes, { type: 'array' });
+    }
+    return readWorkbook(XLSX, wb, fileName);
+  }
+
   /** Huecos entre entregas consecutivas de más de `min` minutos: [{ desde, hasta, min }]. */
   function huecos(hhmms, min = 20) {
     const m = hhmms.filter(Boolean).map((t) => [t, +t.slice(0, 2) * 60 + +t.slice(3, 5)]).sort((a, b) => a[1] - b[1]);
@@ -270,7 +306,7 @@
     return { couriers: lista, totales, hojas };
   }
 
-  const api = { huecos, parseHora, norm, servicioLabel, detectSheet, readWorkbook, aggregate };
+  const api = { huecos, parseHora, norm, servicioLabel, detectSheet, readWorkbook, readData, aggregate };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MRV = api;
 })(typeof self !== 'undefined' ? self : this);

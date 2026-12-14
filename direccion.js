@@ -96,6 +96,26 @@
     return null;
   }
 
+  /** Calle de la tabla (del CP leído) escrita en el texto OCR sin «Calle/Av.» reconocible. → { calle, num } o null.
+   *  Exige número en la línea: así un nombre de persona que coincide con una calle no cuenta. */
+  function calleEnTexto(db, cp, texto) {
+    const c = normCP(cp);
+    if (!c) return null;
+    const claves = Object.keys(db.calles).filter((k) => k.startsWith(c + '|'));
+    let mejor = null, nota = 0.8;
+    for (const linea of String(texto || '').split(/\n/)) {
+      const m = linea.match(/^(\D{5,}?)[,\s]+(\d{1,4})(?!\d)/);
+      if (!m || linea.includes(c) || /tel|pedido|albar|cliente|bulto/i.test(linea)) continue;
+      const nombre = normCalle(m[1]);
+      if (nombre.length < 5) continue;
+      for (const k of claves) {
+        const s = dice(nombre, k.slice(6));
+        if (s >= nota && (!mejor || s > nota)) { nota = s; mejor = { calle: (db.nombres && db.nombres[k]) || k.slice(6), num: m[2] }; }
+      }
+    }
+    return mejor;
+  }
+
   /** Lista de calles para autocompletar (por CP si se da). */
   function sugerencias(db, cp, texto, max) {
     const c = normCP(cp), t = normCalle(texto);
@@ -110,7 +130,7 @@
     return out.map((k) => ({ cp: k.split('|')[0], calle: (db.nombres && db.nombres[k]) || k.split('|')[1] }));
   }
 
-  const api = { plano, normCalle, normCP, dice, buscar, sugerencias };
+  const api = { plano, normCalle, normCP, dice, buscar, sugerencias, calleEnTexto };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MRVDir = api;
 })(typeof self !== 'undefined' ? self : this);

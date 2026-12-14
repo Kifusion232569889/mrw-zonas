@@ -78,7 +78,7 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
   <p class="mute" id="exBox">Sin lista del día: la zona sale leyendo la dirección</p>
   <input id="excel" type="file" accept=".xls,.xlsx,.xlsm,.xml" multiple hidden>
   <input id="camera" type="file" accept="image/*" capture="environment" hidden>
-  <p class="mute" id="ver" style="text-align:center;font-size:12px">Versión 14/12, 12:17</p>
+  <p class="mute" id="ver" style="text-align:center;font-size:12px">Versión 14/12, 12:54</p>
 </section>
 
 <!-- 1b. Escaneo continuo: apunta a la etiqueta y lo hace todo solo -->
@@ -137,16 +137,30 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
   const fueraDeZona = (cp) => !!(window.MRV_DB && /^\d{5}$/.test(cp || '') && !window.MRV_DB.cps[cp]);
 
   // «Cómo llegar»: abre Google Maps (app en Android) con la ruta hasta la dirección del paquete.
-  let DEST = '';
-  const ponDestino = (d) => {
-    DEST = d || '';
-    $('hMap').hidden = $('rMap').hidden = !DEST;
-    // sin calle, Maps solo puede llevar al centro del código postal: se avisa en el propio botón
-    $('hMap').textContent = $('rMap').textContent = /^\d{5}/.test(DEST) ? '🧭 Ir al CP (sin calle)' : '🧭 Cómo llegar';
+  let DEST = '', LEIDO = {};
+  // A Maps solo va la dirección completa (calle + CP). Si falta algo, el botón abre el formulario para completarlo.
+  const ponDestino = (d, p) => {
+    DEST = /^(?!\d{5}).*\b\d{5}\b/.test(d || '') ? d : ''; // listas guardadas por versiones antiguas podían traer solo CP
+    LEIDO = p || {};
+    $('hMap').hidden = $('rMap').hidden = false;
+    $('hMap').textContent = $('rMap').textContent = DEST ? '🧭 Cómo llegar' : '✏️ Completar dirección';
   };
+  // Etiqueta sin «Calle/Av.…»: la calle se busca en la tabla del CP leído.
+  function leerEtiqueta(texto) {
+    const p = MRVEtiqueta.parseEtiqueta(texto);
+    if (!p.calle && p.cp && window.MRV_DB) {
+      const c = MRVDir.calleEnTexto(window.MRV_DB, p.cp, texto);
+      if (c) Object.assign(p, { calle: c.calle, num: c.num, dudoso: true, motivo: 'comprueba la calle', destino: MRVEtiqueta.destino(c.calle + ' ' + c.num, p.cp, p.pob) });
+    }
+    return p;
+  }
   const abrirRuta = (e) => {
     e.stopPropagation();
-    if (!DEST) return;
+    if (!DEST) {
+      stopScan(); show('manual');
+      $('cp').value = LEIDO.cp || ''; $('calle').value = LEIDO.calle || ''; $('num').value = LEIDO.num || '';
+      return $(LEIDO.calle ? 'cp' : 'calle').focus();
+    }
     window.open('https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=' + encodeURIComponent(DEST + ', España'), '_blank');
   };
 
@@ -174,10 +188,10 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
 
   // Texto de etiqueta (OCR) → zona directa si es fiable; si no, formulario relleno para corregir.
   function procesarTexto(texto) {
-    const p = MRVEtiqueta.parseEtiqueta(texto);
+    const p = leerEtiqueta(texto);
     $('cp').value = p.cp; $('calle').value = p.calle; $('num').value = p.num;
     const r = p.cp || p.calle ? buscarZona(p) : null;
-    ponDestino(p.destino);
+    ponDestino(p.destino, p);
     if (fueraDeZona(p.cp)) mostrarZona(null, [p.calle, p.num, p.cp].filter(Boolean).join(', '), '', p.cp);
     else if (r && r.zona) mostrarZona(r.zona, [p.calle, p.num, p.cp].filter(Boolean).join(', '), p.dudoso || r.aprox ? '⚠ Revisa: ' + (r.motivo || p.motivo || (r.aprox ? 'calle o número aproximado' : 'lectura dudosa')) : '');
     else show('manual');
@@ -287,7 +301,7 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
         if (giro) st('Leyendo la foto…', 'Probando la etiqueta girada ' + giro + '°');
         const t = await window.MRV_OCR(c, 2400, giro);
         if (porEnvio(t, 'nº de envío (foto)')) return;
-        const p = MRVEtiqueta.parseEtiqueta(t), r = p.cp || p.calle ? buscarZona(p) : null;
+        const p = leerEtiqueta(t), r = p.cp || p.calle ? buscarZona(p) : null;
         const nota = (r && r.calle ? 4 : 0) + (p.cp && window.MRV_DB.cps[p.cp] ? 2 : 0) + (p.calle ? 1 : 0);
         if (nota > mejor) { mejor = nota; texto = t; }
         if (nota >= 6) break;
@@ -360,7 +374,8 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
     if (key === S.lastKey && Date.now() - S.lastAt < 8000) return true;
     S.lastKey = key; S.lastAt = Date.now();
     const txt = 'Envío ' + e.envio + ' · por ' + fuente + (e.dir ? ' · ' + e.dir : '');
-    ponDestino(e.dir);
+    const q = leerEtiqueta(texto);
+    ponDestino(e.dir || q.destino, q);
     // Lista de la nodriza → zona calculada de su dirección (color de la zona). Excel del panel → mensajero.
     if (e.tipo === 'fuera') acierto(null, txt);
     else if (e.zona && window.ZONAS_COLOR[e.zona]) {
@@ -374,9 +389,9 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
   function leer(texto) {
     if (!S.on) return;
     if (porEnvio(texto, 'nº de envío leído')) return;
-    const p = MRVEtiqueta.parseEtiqueta(texto);
+    const p = leerEtiqueta(texto);
     const leido = [p.calle, p.num, p.cp].filter(Boolean).join(', ');
-    ponDestino(p.destino);
+    ponDestino(p.destino, p);
     if (!p.cp && !p.calle) return st('Apunta a la etiqueta', 'No veo la dirección: acerca el móvil y evita sombras');
     // CP leído que no es de ninguna zona → «Fuera de zona», si se lee el mismo CP en 2 fotogramas seguidos (evita errores de OCR).
     if (fueraDeZona(p.cp)) {
@@ -433,7 +448,7 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
     h.classList.add('on');
     if (navigator.vibrate) navigator.vibrate(ruta ? 120 : [200, 100, 200]);
     clearTimeout(S.hitTimer);
-    S.hitTimer = setTimeout(siguiente, DEST ? 7000 : 4000); // con «Cómo llegar» da más tiempo para pulsarlo
+    S.hitTimer = setTimeout(siguiente, 7000); // tiempo para pulsar el botón del mapa
   }
   function siguiente() { clearTimeout(S.hitTimer); $('hit').classList.remove('on'); st('Apunta a la siguiente etiqueta', ''); }
 
@@ -469,7 +484,7 @@ input{width:100%;font-size:20px;padding:14px;border-radius:12px;border:1px solid
     const addr = { cp: $('cp').value.trim(), calle: $('calle').value.trim(), num: $('num').value.trim() };
     const texto = [addr.calle, addr.num, addr.cp].filter(Boolean).join(', ');
     const r = buscarZona(addr);
-    ponDestino(MRVEtiqueta.destino([addr.calle, addr.num].filter(Boolean).join(' '), addr.cp));
+    ponDestino(MRVEtiqueta.destino([addr.calle, addr.num].filter(Boolean).join(' '), addr.cp), addr);
     mostrarZona(r && r.zona, texto, r ? (r.motivo || (r.aprox ? 'Revisa: coincidencia aproximada' : '')) : 'Dirección no encontrada', addr.cp);
   });
 

@@ -55,9 +55,11 @@
     return t.replace(/^(.*?)\s*,\s*(EL|LA|LES|ELS|L')$/i, '$2 $1').replace(/[,\s.-]+$/, '');
   }
 
-  /** Texto de destino para Google Maps. */
+  /** Texto de destino para Google Maps. Sin calle devuelve '': nunca se manda solo el código postal. */
   function destino(dir, cp, pob) {
-    return [limpiaVia(dir), [cp, limpiaPob(pob)].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+    const via = limpiaVia(dir);
+    if (!/[A-Za-zÀ-ú]{2}/.test(via)) return '';
+    return [via, [cp, limpiaPob(pob)].filter(Boolean).join(' ')].filter(Boolean).join(', ');
   }
 
   /** Población escrita junto al CP en la etiqueta («08800 VILANOVA»). */
